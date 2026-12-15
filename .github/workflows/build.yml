@@ -17,13 +17,13 @@ jobs:
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: "temurin"
+          java-version: "21"
 
       - name: Prepare Web Folder From Root index.html
         run: |
@@ -40,28 +40,32 @@ jobs:
           if [ ! -f package.json ]; then
             npm init -y
           fi
-          npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/filesystem @capacitor/share
+          npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 @capacitor/filesystem@6 @capacitor/share@6
           npx cap init "Offline Road Data" "com.saad.offlineroaddata" --web-dir=web_build
           npx cap add android
 
       - name: Configure GPS, Camera & Cleartext Permissions
         run: |
-          python3 -c '
+          cat << 'EOF' > update_manifest.py
           p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, encoding="utf-8").read()
-          if "android:usesCleartextTraffic" not in s:
-              s = s.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
+          with open(p, "r", encoding="utf-8") as f:
+              s = f.read()
+          if 'android:usesCleartextTraffic' not in s:
+              s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           perms = [
-              "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />",
-              "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />",
-              "<uses-permission android:name=\"android.permission.CAMERA\" />"
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '<uses-permission android:name="android.permission.CAMERA" />',
           ]
-          anchor = "<uses-permission android:name=\"android.permission.INTERNET\" />"
+          anchor = '<uses-permission android:name="android.permission.INTERNET" />'
           for perm in perms:
               if perm not in s and anchor in s:
                   s = s.replace(anchor, anchor + "\n    " + perm, 1)
-          open(p, "w", encoding="utf-8").write(s)
-          '
+          with open(p, "w", encoding="utf-8") as f:
+              f.write(s)
+          EOF
+          python3 update_manifest.py
+          rm -f update_manifest.py
 
       - name: Apply Custom Icon Across All Mipmaps & Adaptive Config
         run: |
@@ -84,18 +88,18 @@ jobs:
               done
               mkdir -p android/app/src/main/res/values android/app/src/main/res/mipmap-anydpi-v26
               cat << 'EOF' > android/app/src/main/res/values/ic_launcher_background.xml
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="ic_launcher_background">#0f172a</color>
-</resources>
-EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#0f172a</color>
+          </resources>
+          EOF
               cat << 'EOF' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <background android:drawable="@color/ic_launcher_background"/>
-</adaptive-icon>
-EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+              <background android:drawable="@color/ic_launcher_background"/>
+          </adaptive-icon>
+          EOF
               cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
             fi
           fi
@@ -105,7 +109,7 @@ EOF
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
