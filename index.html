@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Offline Road Data</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface2: #f8fafc;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --input-bg: #ffffff;
+      --input-border: #cbd5e1;
+      --gmap-blue: #1a73e8;
+      --gmap-green: #188038;
+      --gmap-amber: #f9ab00;
+      --gmap-red: #d93025;
+      --line: #e2e8f0;
+      --badge-bg: #e8f0fe;
+      --shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+    }
+
+    body.dark-theme {
+      --bg: #080d18;
+      --surface: #121c2e;
+      --surface2: #192740;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --input-bg: #0b1322;
+      --input-border: #2c3e5e;
+      --gmap-blue: #3b82f6;
+      --gmap-green: #10b981;
+      --gmap-amber: #f59e0b;
+      --gmap-red: #ef4444;
+      --line: #273957;
+      --badge-bg: rgba(59, 130, 246, 0.2);
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: "Google Sans", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      padding-bottom: 58px;
+      transition: background 0.25s, color 0.25s;
+    }
+
+    .map-stage {
+      position: relative;
+      width: 100%;
+      height: 77vh;
+      min-height: 470px;
+      background: #0f172a;
+      overflow: hidden;
+    }
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    .top-float {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      width: min(245px, calc(100% - 70px));
+      z-index: 650;
+      pointer-events: none;
+    }
+    .top-float > * { pointer-events: auto; }
+
+    .slim-pill {
+      background: var(--surface);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--line);
+      height: 36px;
+      padding: 0 4px 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .brand-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gmap-green); flex-shrink: 0; }
+    .slim-pill input {
+      border: none; background: transparent; color: var(--ink);
+      font-size: 12px; width: 100%; outline: none; padding: 2px 0;
+    }
+    .pill-icon {
+      width: 26px; height: 26px; border-radius: 50%; border: none;
+      background: var(--surface2); color: var(--gmap-blue); font-size: 12px;
+      font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .pill-icon.active { background: var(--gmap-blue); color: #fff; }
+
+    .dir-card {
+      background: var(--surface);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 8px;
+      border: 1px solid var(--line);
+      margin-top: 6px;
+      width: min(300px, calc(100vw - 20px));
+      display: none;
+    }
+    .dir-card.open { display: block; }
+
+    .dir-grid {
+      display: grid;
+      grid-template-columns: 14px 1fr 26px;
+      gap: 5px;
+      align-items: center;
+      margin-bottom: 5px;
+    }
+    .ring-o { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--gmap-blue); margin: auto; }
+    .ring-d { width: 8px; height: 8px; border-radius: 50%; background: var(--gmap-red); margin: auto; }
+    .mini-btn {
+      width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line);
+      background: var(--surface2); color: var(--ink); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+
+    .input-wrap { position: relative; }
+    .dir-input {
+      width: 100%; border: 1px solid var(--input-border); border-radius: 8px;
+      padding: 5px 8px; font-size: 12px; color: var(--ink); background: var(--input-bg); outline: none;
+    }
+    .dir-input:focus { border-color: var(--gmap-blue); }
+
+    .dd-panel {
+      position: absolute; left: 0; right: 0; top: 100%;
+      background: var(--surface); border-radius: 10px; box-shadow: var(--shadow);
+      border: 1px solid var(--line); max-height: 150px; overflow-y: auto;
+      z-index: 900; display: none; margin-top: 2px;
+      width: min(280px, calc(100vw - 24px));
+    }
+    .dd-row {
+      padding: 7px 10px; font-size: 12px; border-bottom: 1px solid var(--line);
+      cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    .dd-row:hover { background: var(--surface2); }
+    .dd-sub { font-size: 10px; color: var(--muted); }
+
+    .dir-actions { display: grid; grid-template-columns: 1fr auto auto; gap: 5px; }
+    .sm-btn {
+      border: none; border-radius: 14px; padding: 6px 10px; font-size: 11px;
+      font-weight: 700; cursor: pointer;
+    }
+
+    .theme-fab {
+      position: absolute; top: 10px; right: 10px; z-index: 650;
+      background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+      border-radius: 18px; height: 34px; padding: 0 10px; font-size: 11px; font-weight: 700;
+      box-shadow: var(--shadow); cursor: pointer; display: flex; align-items: center; gap: 4px;
+    }
+
+    .chip-stack {
+      position: absolute; bottom: 70px; right: 10px; z-index: 500;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .map-chip {
+      background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+      border-radius: 16px; padding: 5px 9px; font-size: 10px; font-weight: 700;
+      box-shadow: var(--shadow); cursor: pointer; white-space: nowrap;
+    }
+    .map-chip.active { background: var(--gmap-blue); color: #fff; border-color: var(--gmap-blue); }
+
+    .fab-my-loc {
+      position: absolute; right: 10px; bottom: 14px; z-index: 550;
+      width: 46px; height: 46px; border-radius: 50%;
+      background: var(--surface); color: var(--gmap-blue); border: 2px solid var(--gmap-blue);
+      font-size: 20px; font-weight: 700; cursor: pointer;
+      box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center;
+    }
+    .fab-my-loc:active { transform: scale(0.95); }
+
+    .route-pill-badge {
+      background: var(--gmap-blue); color: #fff; border: 2px solid #fff;
+      padding: 3px 9px; border-radius: 12px; font-size: 11px; font-weight: 700;
+      white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+    }
+    .village-pill {
+      background: var(--surface); color: var(--ink); border: 1px solid var(--muted);
+      padding: 2px 6px; border-radius: 99px; font-size: 10px; font-weight: 700; white-space: nowrap;
+    }
+    .custom-area-pill {
+      background: #0f172a; color: #fff; border: 1.5px solid var(--gmap-amber);
+      padding: 2px 6px; border-radius: 7px; font-size: 10px; font-weight: 700; white-space: nowrap;
+    }
+
+    .voice-strip {
+      background: var(--surface); border-bottom: 1px solid var(--line);
+      padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .voice-title { font-size: 13px; font-weight: 700; color: var(--gmap-blue); }
+    .voice-sub { font-size: 11px; color: var(--muted); }
+
+    .sheet-wrap { max-width: 760px; margin: 0 auto; padding: 10px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .g-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .g-card-hd {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 13px; font-weight: 700; margin-bottom: 8px; color: var(--ink);
+    }
+    .badge-info {
+      font-size: 10px; font-weight: 700; background: var(--badge-bg); color: var(--gmap-blue);
+      padding: 2px 8px; border-radius: 99px;
+    }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin: 6px 0 3px; }
+    input, select {
+      width: 100%; border: 1px solid var(--input-border); border-radius: 9px;
+      padding: 8px 10px; font-size: 13px; color: var(--ink); background: var(--input-bg);
+    }
+    .btn {
+      border: none; border-radius: 20px; padding: 9px 13px; font-size: 12px;
+      font-weight: 700; cursor: pointer; width: 100%; margin-top: 6px;
+    }
+    .btn-blue { background: var(--gmap-blue); color: #fff; }
+    .btn-green { background: var(--gmap-green); color: #fff; }
+    .btn-amber { background: var(--gmap-amber); color: #0f172a; }
+    .btn-red { background: var(--gmap-red); color: #fff; }
+    .btn-soft { background: var(--surface2); color: var(--ink); border: 1px solid var(--input-border); }
+
+    .prog-track { width: 100%; height: 7px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 8px; border: 1px solid var(--line); }
+    .prog-fill { height: 100%; width: 0%; background: var(--gmap-blue); transition: width 0.2s; }
+    .mono-note {
+      background: var(--surface2); border: 1px solid var(--line); border-radius: 9px;
+      padding: 7px 9px; font-size: 11px; font-family: monospace; color: var(--ink); margin-top: 7px;
+      word-break: break-word;
+    }
+    .pt-card {
+      background: var(--surface2); border: 1px solid var(--line); border-radius: 10px;
+      padding: 9px; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .pt-card img { width: 48px; height: 48px; object-fit: cover; border-radius: 7px; }
+
+    /* Exit Confirmation Modal */
+    .exit-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+      z-index: 2000; display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .exit-backdrop.show { display: flex; }
+    .exit-box {
+      background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+      border-radius: 16px; padding: 16px; width: 100%; max-width: 340px;
+      box-shadow: var(--shadow);
+    }
+    .exit-title { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+    .exit-msg { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .exit-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .bottom-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 54px;
+      background: var(--surface); border-top: 1px solid var(--line);
+      display: grid; grid-template-columns: repeat(4, 1fr); z-index: 1000;
+    }
+    .b-tab {
+      background: none; border: none; color: var(--muted); font-size: 11px;
+      font-weight: 700; cursor: pointer; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 2px;
+    }
+    .b-tab.active { color: var(--gmap-blue); }
+  </style>
+</head>
+<body>
+
+<!-- EXIT CONFIRMATION POPUP -->
+<div class="exit-backdrop" id="exitModal">
+  <div class="exit-box">
+    <div class="exit-title">Exit Offline Road Data?</div>
+    <div class="exit-msg">Are you sure you want to close the app? Your offline survey data is saved locally.</div>
+    <div class="exit-btns">
+      <button class="btn btn-soft" style="margin:0;" onclick="cancelExitApp()">Cancel</button>
+      <button class="btn btn-red" style="margin:0;" onclick="confirmExitApp()">Exit App</button>
+    </div>
+  </div>
+</div>
+
+<!-- FULL-BLEED MAP + ULTRA-COMPACT TOP-LEFT SEARCH PILL -->
+<div class="map-stage">
+  <div id="map"></div>
+
+  <div class="top-float">
+    <div class="slim-pill">
+      <span class="brand-dot"></span>
+      <input type="text" id="quickSearchIn" placeholder="Search..." onfocus="openDirectionsPanel()" oninput="onQuickSearch()" />
+      <button class="pill-icon" id="btnDirToggle" title="Directions" onclick="toggleDirectionsPanel()">⇄</button>
+      <button class="pill-icon active" id="btnVoiceTop" title="Voice Sound" onclick="toggleVoiceSound()">🔊</button>
+    </div>
+    <div class="dd-panel" id="quickDd"></div>
+
+    <div class="dir-card" id="dirCard">
+      <div class="dir-grid">
+        <div class="ring-o"></div>
+        <div class="input-wrap">
+          <input type="text" class="dir-input" id="originIn" placeholder="Your location (Tap ◎)" oninput="onPlaceSearch('origin')" />
+          <div class="dd-panel" id="originDd"></div>
+        </div>
+        <button class="mini-btn" title="Swap" onclick="swapOriginDest()">⇅</button>
+      </div>
+
+      <div id="extraStopsWrap"></div>
+
+      <div class="dir-grid">
+        <div class="ring-d"></div>
+        <div class="input-wrap">
+          <input type="text" class="dir-input" id="destIn" placeholder="Choose destination..." oninput="onPlaceSearch('dest')" />
+          <div class="dd-panel" id="destDd"></div>
+        </div>
+        <button class="mini-btn" title="Add Stop" onclick="addStopField()">+</button>
+      </div>
+
+      <div class="dir-actions">
+        <button class="sm-btn btn-blue" onclick="calculateDirectionsRoute()">Directions</button>
+        <button class="sm-btn btn-soft" onclick="clearRoute()">Clear</button>
+        <button class="sm-btn btn-soft" onclick="closeDirectionsPanel()">▲</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="theme-fab" id="btnThemeMode" title="Auto Day/Night Theme" onclick="cycleThemeMode()">☀️ Auto</button>
+
+  <div class="chip-stack">
+    <button class="map-chip" onclick="downloadDirectOfflineMap()">⬇ Offline Map</button>
+    <button class="map-chip" id="btnTrafficChip" onclick="toggleTrafficLayer()">🚦 Traffic</button>
+    <button class="map-chip" onclick="document.getElementById('refKmlIn').click()">📐 Road KML</button>
+    <input type="file" id="refKmlIn" accept=".kml" style="display:none" onchange="loadOfflineRoadKML(event)" />
+  </div>
+
+  <button class="fab-my-loc" title="My Location (Zoom In)" onclick="jumpToMyLocation()">◎</button>
+</div>
+
+<div class="voice-strip">
+  <div>
+    <div class="voice-title" id="voiceCmdText">Offline Road Data</div>
+    <div class="voice-sub" id="voiceSubText">Tap ◎ to zoom to Your Location, or search Destination.</div>
+  </div>
+  <span class="badge-info" id="netBadge">Online</span>
+</div>
+
+<div class="sheet-wrap">
+  <!-- TAB 1: POINT-TO-POINT SURVEY -->
+  <div id="pane-survey" class="tab-pane active">
+    <div class="g-card">
+      <div class="g-card-hd">
+        <span>Point-to-Point Road Survey</span>
+        <span class="badge-info" id="ptsSummary">0 pts • 0.00 km</span>
+      </div>
+
+      <div class="row2">
+        <div><label>Latitude (Auto on Map Tap)</label><input type="number" step="any" id="latIn" /></div>
+        <div><label>Longitude (Auto on Map Tap)</label><input type="number" step="any" id="lngIn" /></div>
+      </div>
+
+      <div class="row2">
+        <div>
+          <label>Feature / Type</label>
+          <select id="typeIn">
+            <option value="Road Alignment">Road Alignment</option>
+            <option value="Bridge">Bridge</option>
+            <option value="Culvert">Culvert</option>
+            <option value="Causeway">Causeway / Drain</option>
+            <option value="Traffic / Blockage">Traffic / Blockage</option>
+            <option value="Area / Village Label">Area / Village Label</option>
+          </select>
+        </div>
+        <div>
+          <label>Village / Structure / Note</label>
+          <input type="text" id="noteIn" placeholder="e.g. Wakai / Kalag / Bridge" />
+        </div>
+      </div>
+
+      <label>Site Photo (Optional)</label>
+      <input type="file" id="photoIn" accept="image/*" capture="environment" onchange="onPhoto(event)" />
+
+      <button class="btn btn-green" id="btnSavePt" onclick="savePoint()">+ Save Point (Follow Road)</button>
+      <div class="row2">
+        <button class="btn btn-soft" onclick="clearCurrentPointSelection()">Clear Point</button>
+        <button class="btn btn-amber" id="btnEndRoad" onclick="endRoadSurvey()">End Road</button>
+      </div>
+
+      <div class="mono-note" id="roadSnapStatus">Ready: Tap map to auto-fill coordinates or press ◎ for GPS.</div>
+    </div>
+  </div>
+
+  <!-- TAB 2: OFFLINE MAP DOWNLOADER -->
+  <div id="pane-offline" class="tab-pane">
+    <div class="g-card">
+      <div class="g-card-hd">
+        <span>Offline Map Downloader</span>
+        <span class="badge-info">Satellite + Labels</span>
+      </div>
+      <button class="btn btn-blue" onclick="downloadDirectOfflineMap()">Download Current Screen Map</button>
+
+      <label>Corridor Preset</label>
+      <select id="presetSel" onchange="applyPreset()">
+        <option value="niwano_abdoi" selected>Niwano to Abdoi Road</option>
+        <option value="buleda_niwano">Buleda to Niwano Road</option>
+        <option value="turbat_buleda">Turbat to Buleda Road</option>
+        <option value="awaran_jahoo">Awaran to Jahoo Road</option>
+        <option value="pak_overview">Pakistan Overview (Zoom 8–10)</option>
+        <option value="custom">Custom Coordinates</option>
+      </select>
+
+      <div class="row2">
+        <div><label>Start Lat</label><input type="number" step="any" id="sLat" value="26.362750" /></div>
+        <div><label>Start Lng</label><input type="number" step="any" id="sLng" value="62.730092" /></div>
+      </div>
+      <div class="row2">
+        <div><label>End Lat</label><input type="number" step="any" id="eLat" value="26.341164" /></div>
+        <div><label>End Lng</label><input type="number" step="any" id="eLng" value="62.276319" /></div>
+      </div>
+      <div class="row2">
+        <div><label>Buffer (deg)</label><input type="number" step="0.01" id="cPad" value="0.03" /></div>
+        <div>
+          <label>Zoom Range</label>
+          <select id="zRange">
+            <option value="8-10">Zoom 8–10 (Overview)</option>
+            <option value="12-14">Zoom 12–14 (Fast)</option>
+            <option value="12-15" selected>Zoom 12–15 (Recommended)</option>
+            <option value="12-16">Zoom 12–16 (High Detail)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row2">
+        <button class="btn btn-green" onclick="downloadCorridor()">Download Corridor</button>
+        <button class="btn btn-red" onclick="stopDownload()">Stop</button>
+      </div>
+
+      <div class="prog-track"><div class="prog-fill" id="dlBar"></div></div>
+      <div class="mono-note" id="dlStatus">Offline tiles saved in app: checking...</div>
+      <button class="btn btn-soft" onclick="clearSavedTiles()">Clear Saved Map Tiles</button>
+    </div>
+  </div>
+
+  <!-- TAB 3: LOGGED POINTS -->
+  <div id="pane-points" class="tab-pane">
+    <div class="g-card">
+      <div class="g-card-hd">
+        <span>Survey Log & Chainage</span>
+        <button class="btn btn-soft" style="width:auto;margin:0;padding:4px 9px;font-size:11px;" onclick="clearAllPts()">Clear All</button>
+      </div>
+      <div id="ptsList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: EXPORT & SETTINGS -->
+  <div id="pane-export" class="tab-pane">
+    <div class="g-card">
+      <div class="g-card-hd"><span>Export (Google Earth, AutoCAD & Excel)</span></div>
+      <button class="btn btn-green" onclick="exportKML()">Export Google Earth (.KML)</button>
+      <button class="btn btn-blue" onclick="exportDXF()">Export AutoCAD (.DXF) — UTM Zone 41N</button>
+      <button class="btn btn-amber" onclick="exportExcel()">Export Excel Sheet (.XLS)</button>
+      <button class="btn btn-soft" onclick="exportJSON()">Backup Offline Road Data (.JSON)</button>
+      <button class="btn btn-soft" onclick="document.getElementById('jsonIn').click()">Restore Backup (.JSON)</button>
+      <input type="file" id="jsonIn" accept=".json" style="display:none" onchange="importJSON(event)" />
+      <div class="mono-note" id="exportStatus">Exports save to phone storage / download folder.</div>
+    </div>
+
+    <div class="g-card">
+      <div class="g-card-hd"><span>App Settings</span></div>
+      <label>App / Project Name</label>
+      <input type="text" id="cfgTitle" value="Offline Road Data" onchange="saveCfg()" />
+      <label>UTM Zone for AutoCAD DXF</label>
+      <select id="cfgZone" onchange="saveCfg()">
+        <option value="41" selected>UTM Zone 41N (Balochistan)</option>
+        <option value="42">UTM Zone 42N</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<nav class="bottom-bar">
+  <button class="b-tab active" onclick="goTab('pane-survey', this)">📍 Survey</button>
+  <button class="b-tab" onclick="goTab('pane-offline', this)">⬇ Offline</button>
+  <button class="b-tab" onclick="goTab('pane-points', this)">📋 Log</button>
+  <button class="b-tab" onclick="goTab('pane-export', this)">📤 Export</button>
+</nav>
+
+<script>
+  const DEFAULT_VILLAGES = [
+    { name: 'Niwano Cross', lat: 26.362750, lng: 62.730092 },
+    { name: 'Wakai', lat: 26.358000, lng: 62.580000 },
+    { name: 'Kalag', lat: 26.351000, lng: 62.460000 },
+    { name: 'Karpasi', lat: 26.345000, lng: 62.370000 },
+    { name: 'Abdoi Border', lat: 26.341164, lng: 62.276319 },
+    { name: 'Buleda', lat: 26.293500, lng: 63.055000 },
+    { name: 'Turbat', lat: 26.001200, lng: 63.048500 },
+    { name: 'Awaran', lat: 26.456000, lng: 65.231000 }
+  ];
+
+  const PRESETS = {
+    niwano_abdoi: { sLat: 26.362750, sLng: 62.730092, eLat: 26.341164, eLng: 62.276319, pad: 0.03, zoom: '12-15', title: 'Offline Road Data — Niwano to Abdoi' },
+    buleda_niwano: { sLat: 26.293500, sLng: 63.055000, eLat: 26.362750, eLng: 62.730092, pad: 0.03, zoom: '12-15', title: 'Offline Road Data — Buleda to Niwano' },
+    turbat_buleda: { sLat: 26.001200, sLng: 63.048500, eLat: 26.293500, eLng: 63.055000, pad: 0.04, zoom: '12-15', title: 'Offline Road Data — Turbat to Buleda' },
+    awaran_jahoo: { sLat: 26.456000, sLng: 65.231000, eLat: 26.250000, eLng: 65.500000, pad: 0.05, zoom: '12-14', title: 'Offline Road Data — Awaran to Jahoo' },
+    pak_overview: { sLat: 37.080000, sLng: 77.800000, eLat: 23.690000, eLng: 60.870000, pad: 0.1, zoom: '8-10', title: 'Offline Road Data — Pakistan' }
+  };
+
+  const KEY_PTS = 'offline_road_data_pts_v12';
+  const KEY_CFG = 'offline_road_data_cfg_v12';
+  const KEY_REF_ROAD = 'offline_road_ref_track_v12';
+  const KEY_ENDED = 'offline_road_ended_v12';
+  const KEY_THEME = 'offline_road_theme_mode_v12';
+
+  let pts = JSON.parse(localStorage.getItem(KEY_PTS) || '[]');
+  let cfg = JSON.parse(localStorage.getItem(KEY_CFG) || '{"title":"Offline Road Data","zone":"41"}');
+  let refRoadCoords = JSON.parse(localStorage.getItem(KEY_REF_ROAD) || '[]');
+  let roadEnded = localStorage.getItem(KEY_ENDED) === '1';
+  let themeMode = localStorage.getItem(KEY_THEME) || 'auto';
+
+  let photoData = '';
+  let map, lineLayer, refRoadLayer, ptsLayer, villagesLayer, blueRouteLayer, routeBadgeMarker, destMarker, tapPreviewMarker, userMarker, userAccuracyCircle, userTrackLine, trafficLayer, db;
+  let watchId = null;
+  let currentPos = null;
+  let originCoord = null;
+  let destCoord = null;
+  let stopsCoords = [];
+  let voiceEnabled = true;
+  let lastVoice = '';
+  let userTrack = [];
+  let trafficOn = false;
+  let cancelDl = false;
+  let hasCenteredInitialGPS = false;
+
+  // Back button exit confirmation handler (Capacitor App plugin + Browser history fallback)
+  function openExitModal() {
+    document.getElementById('exitModal').classList.add('show');
+  }
+  function cancelExitApp() {
+    document.getElementById('exitModal').classList.remove('show');
+    try { history.pushState({ appGuard: true }, ''); } catch (_) {}
+  }
+  function confirmExitApp() {
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && typeof capApp.exitApp === 'function') {
+      capApp.exitApp();
+    } else {
+      window.close();
+      document.getElementById('exitModal').classList.remove('show');
+    }
+  }
+
+  try { history.pushState({ appGuard: true }, ''); } catch (_) {}
+  window.addEventListener('popstate', () => {
+    openExitModal();
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && typeof capApp.addListener === 'function') {
+      capApp.addListener('backButton', () => {
+        const modal = document.getElementById('exitModal');
+        if (modal.classList.contains('show')) {
+          confirmExitApp();
+        } else {
+          openExitModal();
+        }
+      });
+    }
+  });
+
+  function applyAutoDayNightTheme() {
+    const btn = document.getElementById('btnThemeMode');
+    let isDark = false;
+    if (themeMode === 'dark') { isDark = true; btn.textContent = '🌙 Dark'; }
+    else if (themeMode === 'light') { isDark = false; btn.textContent = '☀️ Light'; }
+    else {
+      const hr = new Date().getHours();
+      isDark = (hr >= 18 || hr < 6);
+      btn.textContent = isDark ? '🌙 Auto' : '☀️ Auto';
+    }
+    document.body.classList.toggle('dark-theme', isDark);
+  }
+  function cycleThemeMode() {
+    themeMode = themeMode === 'auto' ? 'light' : (themeMode === 'light' ? 'dark' : 'auto');
+    localStorage.setItem(KEY_THEME, themeMode);
+    applyAutoDayNightTheme();
+  }
+  applyAutoDayNightTheme();
+  setInterval(applyAutoDayNightTheme, 60000);
+
+  const openReq = indexedDB.open('OfflineRoadDataTiles_v12', 1);
+  openReq.onupgradeneeded = e => e.target.result.createObjectStore('tiles');
+  openReq.onsuccess = e => { db = e.target.result; refreshTileCount(); };
+
+  function putTile(key, blob) {
+    if (!db) return;
+    const tx = db.transaction('tiles', 'readwrite');
+    tx.objectStore('tiles').put(blob, key);
+  }
+  function getTile(key) {
+    return new Promise(resolve => {
+      if (!db) return resolve(null);
+      const tx = db.transaction('tiles', 'readonly');
+      const req = tx.objectStore('tiles').get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  }
+  function refreshTileCount() {
+    if (!db) return;
+    const tx = db.transaction('tiles', 'readonly');
+    const req = tx.objectStore('tiles').count();
+    req.onsuccess = () => {
+      document.getElementById('dlStatus').textContent = `Offline tiles saved: ${req.result} • Ref KML vertices: ${refRoadCoords.length}`;
+    };
+  }
+  function clearSavedTiles() {
+    if (!db || !confirm('Delete all downloaded offline map tiles?')) return;
+    const tx = db.transaction('tiles', 'readwrite');
+    tx.objectStore('tiles').clear().onsuccess = () => {
+      document.getElementById('dlBar').style.width = '0%';
+      refreshTileCount();
+    };
+  }
+
+  const HybridCachedLayer = L.TileLayer.extend({
+    createTile: function(coords, done) {
+      const img = document.createElement('img');
+      img.alt = '';
+      const layerTag = this.options.layerTag;
+      const key = `${layerTag}_${coords.z}_${coords.x}_${coords.y}`;
+      const url = layerTag === 'sat'
+        ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${coords.z}/${coords.y}/${coords.x}`
+        : `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${coords.z}/${coords.y}/${coords.x}`;
+
+      getTile(key).then(blob => {
+        if (blob) {
+          img.src = URL.createObjectURL(blob);
+          done(null, img);
+        } else if (navigator.onLine) {
+          fetch(url).then(r => r.ok ? r.blob() : Promise.reject()).then(b => {
+            putTile(key, b);
+            img.src = URL.createObjectURL(b);
+            done(null, img);
+          }).catch(() => done(null, img));
+        } else {
+          done(null, img);
+        }
+      });
+      return img;
+    }
+  });
+
+  function initApp() {
+    document.title = cfg.title || 'Offline Road Data';
+    document.getElementById('cfgTitle').value = cfg.title;
+    document.getElementById('cfgZone').value = cfg.zone;
+
+    map = L.map('map', { zoomControl: false }).setView([26.3519, 62.5032], 10);
+    L.control.zoom({ position: 'bottomleft' }).addTo(map);
+
+    new HybridCachedLayer('', { maxZoom: 18, layerTag: 'sat' }).addTo(map);
+    new HybridCachedLayer('', { maxZoom: 18, layerTag: 'lbl', opacity: 0.95 }).addTo(map);
+
+    trafficLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=h,traffic&x={x}&y={y}&z={z}', { maxZoom: 19, opacity: 0.85 });
+
+    refRoadLayer = L.polyline(refRoadCoords, { color: '#0ea5e9', weight: 3, dashArray: '6,6', opacity: 0.85 }).addTo(map);
+    villagesLayer = L.layerGroup().addTo(map);
+    ptsLayer = L.layerGroup().addTo(map);
+    lineLayer = L.polyline([], { color: '#d93025', weight: 4 }).addTo(map);
+    blueRouteLayer = L.polyline([], { color: '#1a73e8', weight: 6, opacity: 0.95 }).addTo(map);
+    userTrackLine = L.polyline([], { color: '#188038', weight: 3, dashArray: '4,4' }).addTo(map);
+
+    renderDefaultVillages();
+
+    map.on('click', e => {
+      document.getElementById('quickDd').style.display = 'none';
+      document.getElementById('originDd').style.display = 'none';
+      document.getElementById('destDd').style.display = 'none';
+      const lat = e.latlng.lat.toFixed(6);
+      const lng = e.latlng.lng.toFixed(6);
+      document.getElementById('latIn').value = lat;
+      document.getElementById('lngIn').value = lng;
+
+      if (!tapPreviewMarker) {
+        tapPreviewMarker = L.circleMarker([e.latlng.lat, e.latlng.lng], {
+          radius: 7, color: '#fff', weight: 2, fillColor: '#f9ab00', fillOpacity: 0.95
+        }).addTo(map);
+      } else {
+        tapPreviewMarker.setLatLng([e.latlng.lat, e.latlng.lng]);
+      }
+      document.getElementById('roadSnapStatus').textContent = `Map Point Selected: ${lat}, ${lng}`;
+    });
+
+    syncEndButtonUI();
+    renderPoints();
+    startAutoGPS();
+  }
+
+  function openDirectionsPanel() {
+    document.getElementById('dirCard').classList.add('open');
+    document.getElementById('btnDirToggle').classList.add('active');
+  }
+  function closeDirectionsPanel() {
+    document.getElementById('dirCard').classList.remove('open');
+    document.getElementById('btnDirToggle').classList.remove('active');
+  }
+  function toggleDirectionsPanel() {
+    const c = document.getElementById('dirCard');
+    c.classList.toggle('open');
+    document.getElementById('btnDirToggle').classList.toggle('active', c.classList.contains('open'));
+  }
+
+  function onQuickSearch() {
+    const q = document.getElementById('quickSearchIn').value;
+    document.getElementById('destIn').value = q;
+    onPlaceSearch('dest');
+  }
+
+  function speakTurn(msg) {
+    if (!voiceEnabled || !('speechSynthesis' in window) || msg === lastVoice) return;
+    lastVoice = msg;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(msg);
+      u.rate = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
+  }
+
+  function toggleVoiceSound() {
+    voiceEnabled = !voiceEnabled;
+    const btn = document.getElementById('btnVoiceTop');
+    btn.classList.toggle('active', voiceEnabled);
+    btn.textContent = voiceEnabled ? '🔊' : '🔇';
+    if (voiceEnabled) speakTurn('Voice navigation sound on');
+  }
+
+  function addStopField() {
+    const idx = stopsCoords.length;
+    stopsCoords.push(null);
+    const row = document.createElement('div');
+    row.className = 'dir-grid';
+    row.innerHTML = `
+      <div class="ring-o" style="border-color:#f9ab00;"></div>
+      <input type="text" class="dir-input" placeholder="Stop ${idx + 1}" onchange="setStopVal(${idx}, this.value)" />
+      <button class="mini-btn" onclick="this.parentElement.remove(); stopsCoords[${idx}] = null;">×</button>
+    `;
+    document.getElementById('extraStopsWrap').appendChild(row);
+  }
+
+  function setStopVal(idx, val) {
+    const m = val.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+    if (m) { stopsCoords[idx] = { lat: parseFloat(m[1]), lng: parseFloat(m[2]), label: val }; return; }
+    const v = DEFAULT_VILLAGES.find(x => x.name.toLowerCase().includes(val.toLowerCase()));
+    if (v) stopsCoords[idx] = { lat: v.lat, lng: v.lng, label: v.name };
+  }
+
+  function parseManualCoord(val) {
+    const m = val.trim().match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+    if (m) return { lat: parseFloat(m[1]), lng: parseFloat(m[2]), label: `${m[1]}, ${m[2]}` };
+    const v = DEFAULT_VILLAGES.find(x => x.name.toLowerCase().includes(val.trim().toLowerCase()));
+    if (v) return { lat: v.lat, lng: v.lng, label: v.name };
+    return null;
+  }
+
+  function swapOriginDest() {
+    const oEl = document.getElementById('originIn');
+    const dEl = document.getElementById('destIn');
+    const t = oEl.value; oEl.value = dEl.value; dEl.value = t;
+    document.getElementById('quickSearchIn').value = dEl.value;
+    const tc = originCoord; originCoord = destCoord; destCoord = tc;
+    if (originCoord && destCoord) calculateDirectionsRoute();
+  }
+
+  function clearRoute() {
+    destCoord = null;
+    document.getElementById('destIn').value = '';
+    document.getElementById('quickSearchIn').value = '';
+    document.getElementById('destDd').style.display = 'none';
+    blueRouteLayer.setLatLngs([]);
+    if (routeBadgeMarker) { map.removeLayer(routeBadgeMarker); routeBadgeMarker = null; }
+    if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+    document.getElementById('voiceCmdText').textContent = 'Offline Road Data';
+    document.getElementById('voiceSubText').textContent = 'Tap ◎ to zoom to Your Location, or search Destination.';
+  }
+
+  async function onPlaceSearch(which) {
+    const inp = document.getElementById(which === 'origin' ? 'originIn' : 'destIn');
+    const dd = document.getElementById(which === 'origin' ? 'originDd' : 'destDd');
+    const q = inp.value.trim();
+    if (!q) { dd.style.display = 'none'; return; }
+
+    const items = [];
+    if (currentPos && 'your location'.includes(q.toLowerCase())) {
+      items.push({ title: 'Your location', sub: `${currentPos.lat.toFixed(6)}, ${currentPos.lng.toFixed(6)}`, lat: currentPos.lat, lng: currentPos.lng });
+    }
+
+    const cm = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (cm) items.push({ title: `${cm[1]}, ${cm[2]}`, sub: 'GPS Coordinates', lat: parseFloat(cm[1]), lng: parseFloat(cm[2]) });
+
+    DEFAULT_VILLAGES.forEach(v => {
+      if (v.name.toLowerCase().includes(q.toLowerCase())) items.push({ title: v.name, sub: 'Village / Area', lat: v.lat, lng: v.lng });
+    });
+
+    pts.forEach(p => {
+      const name = `${p.id} ${p.note || p.type}`;
+      if (name.toLowerCase().includes(q.toLowerCase())) items.push({ title: name, sub: `Survey Ch ${fmtCh(p.ch)}`, lat: p.lat, lng: p.lng });
+    });
+
+    if (navigator.onLine && q.length >= 3) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`);
+        const geo = await res.json();
+        geo.forEach(g => items.push({ title: g.display_name.split(',')[0], sub: g.display_name, lat: parseFloat(g.lat), lng: parseFloat(g.lon) }));
+      } catch (_) {}
+    }
+
+    if (!items.length) { dd.style.display = 'none'; return; }
+    dd.innerHTML = items.map(it => `
+      <div class="dd-row" onclick="selectPlace('${which}', ${it.lat}, ${it.lng}, '${escapeAttr(it.title)}')">
+        <div><div><b>${escapeHtml(it.title)}</b></div><div class="dd-sub">${escapeHtml(it.sub)}</div></div>
+        <span style="color:#1a73e8;font-weight:700;">Go</span>
+      </div>
+    `).join('');
+    dd.style.display = 'block';
+  }
+
+  function selectPlace(which, lat, lng, title) {
+    if (which === 'origin') {
+      originCoord = { lat: parseFloat(lat), lng: parseFloat(lng), label: title };
+      document.getElementById('originIn').value = title;
+      document.getElementById('originDd').style.display = 'none';
+      map.flyTo([originCoord.lat, originCoord.lng], 16, { duration: 0.8 });
+    } else {
+      destCoord = { lat: parseFloat(lat), lng: parseFloat(lng), label: title };
+      document.getElementById('destIn').value = title;
+      document.getElementById('quickSearchIn').value = title;
+      document.getElementById('destDd').style.display = 'none';
+      calculateDirectionsRoute();
+    }
+  }
+
+  async function calculateDirectionsRoute() {
+    if (!originCoord) {
+      const oManual = parseManualCoord(document.getElementById('originIn').value);
+      if (oManual) originCoord = oManual;
+      else if (currentPos) originCoord = { lat: currentPos.lat, lng: currentPos.lng, label: 'Your location' };
+    }
+    if (!originCoord) return alert('Pehle ◎ My Location dabayein ya Your location mein jagah likhein.');
+
+    if (!destCoord) destCoord = parseManualCoord(document.getElementById('destIn').value);
+    if (!destCoord) return alert('Destination search/select karein.');
+
+    const waypoints = [originCoord, ...stopsCoords.filter(Boolean), destCoord];
+    let fullPath = [], totalMeters = 0;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const seg = await computeRoadSegment(waypoints[i].lat, waypoints[i].lng, waypoints[i + 1].lat, waypoints[i + 1].lng);
+      fullPath = i === 0 ? fullPath.concat(seg.path) : fullPath.concat(seg.path.slice(1));
+      totalMeters += seg.meters;
+    }
+
+    blueRouteLayer.setLatLngs(fullPath);
+    if (destMarker) map.removeLayer(destMarker);
+    destMarker = L.marker([destCoord.lat, destCoord.lng]).bindPopup(`Destination: ${destCoord.label}`).addTo(map);
+
+    const kmVal = (totalMeters / 1000).toFixed(1);
+    const hrsFloat = (totalMeters / 1000) / 45;
+    const hrs = Math.floor(hrsFloat);
+    const mins = Math.round((hrsFloat - hrs) * 60);
+    const timeStr = hrs > 0 ? `${hrs} hr ${mins} min` : `${mins} min`;
+
+    const midPt = fullPath[Math.floor(fullPath.length / 2)] || [destCoord.lat, destCoord.lng];
+    if (routeBadgeMarker) map.removeLayer(routeBadgeMarker);
+    routeBadgeMarker = L.marker(midPt, {
+      icon: L.divIcon({ className: '', html: `<div class="route-pill-badge">🚗 ${timeStr} • ${kmVal} km</div>` })
+    }).addTo(map);
+
+    closeDirectionsPanel();
+    map.fitBounds(L.latLngBounds(fullPath), { padding: [36, 36] });
+
+    const nextPt = fullPath[Math.min(5, fullPath.length - 1)] || [destCoord.lat, destCoord.lng];
+    const targetBearing = bearingDeg(originCoord.lat, originCoord.lng, nextPt[0], nextPt[1]);
+    const distNext = Math.round(distM(originCoord.lat, originCoord.lng, nextPt[0], nextPt[1]));
+
+    let course = currentPos && currentPos.heading !== null && !Number.isNaN(currentPos.heading) ? currentPos.heading : null;
+    if (course === null && userTrack.length >= 2) {
+      const a = userTrack[userTrack.length - 2], b = userTrack[userTrack.length - 1];
+      if (distM(a[0], a[1], b[0], b[1]) > 2) course = bearingDeg(a[0], a[1], b[0], b[1]);
+    }
+
+    let turnLabel = 'Go Straight';
+    if (course !== null) {
+      let diff = ((targetBearing - course + 540) % 360) - 180;
+      if (diff > 20 && diff <= 140) turnLabel = 'Turn Right';
+      else if (diff < -20 && diff >= -140) turnLabel = 'Turn Left';
+      else if (Math.abs(diff) > 140) turnLabel = 'U-Turn';
+    } else {
+      const dirs = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'];
+      turnLabel = `Head ${dirs[Math.round(targetBearing / 45) % 8]}`;
+    }
+
+    document.getElementById('voiceCmdText').textContent = `${turnLabel} • ${kmVal} km (${timeStr})`;
+    document.getElementById('voiceSubText').textContent = `To ${destCoord.label} • Next check: ${distNext} m`;
+    speakTurn(`${turnLabel} in ${distNext} meters towards ${destCoord.label}`);
+  }
+
+  function renderDefaultVillages() {
+    villagesLayer.clearLayers();
+    DEFAULT_VILLAGES.forEach(v => {
+      L.marker([v.lat, v.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="village-pill">${escapeHtml(v.name)}</div>` })
+      }).bindPopup(`<b>${escapeHtml(v.name)}</b><br>${v.lat.toFixed(6)}, ${v.lng.toFixed(6)}`).addTo(villagesLayer);
+    });
+  }
+
+  function updateUserBlueDot(lat, lng, acc) {
+    if (!userMarker) {
+      userMarker = L.circleMarker([lat, lng], {
+        radius: 9, color: '#ffffff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1
+      }).bindPopup('Your Location').addTo(map);
+    } else {
+      userMarker.setLatLng([lat, lng]);
+    }
+    if (!userAccuracyCircle) {
+      userAccuracyCircle = L.circle([lat, lng], {
+        radius: Math.min(acc || 30, 120), color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.14
+      }).addTo(map);
+    } else {
+      userAccuracyCircle.setLatLng([lat, lng]);
+      if (acc) userAccuracyCircle.setRadius(Math.min(acc, 120));
+    }
+  }
+
+  function jumpToMyLocation() {
+    if (!navigator.geolocation) return alert('Is device par GPS supported nahi hai.');
+
+    if (currentPos) {
+      originCoord = { lat: currentPos.lat, lng: currentPos.lng, label: 'Your location' };
+      document.getElementById('originIn').value = `Your location (${currentPos.lat.toFixed(6)}, ${currentPos.lng.toFixed(6)})`;
+      document.getElementById('latIn').value = currentPos.lat.toFixed(6);
+      document.getElementById('lngIn').value = currentPos.lng.toFixed(6);
+      updateUserBlueDot(currentPos.lat, currentPos.lng, currentPos.acc);
+      map.flyTo([currentPos.lat, currentPos.lng], 17, { animate: true, duration: 0.8 });
+      userMarker.openPopup();
+    } else {
+      document.getElementById('originIn').value = 'Locating GPS...';
+    }
+
+    navigator.geolocation.getCurrentPosition(pos => {
+      const { latitude, longitude, speed, heading, accuracy } = pos.coords;
+      currentPos = { lat: latitude, lng: longitude, speed: speed || 0, heading: heading, acc: accuracy || 25 };
+      originCoord = { lat: latitude, lng: longitude, label: 'Your location' };
+      document.getElementById('originIn').value = `Your location (${latitude.toFixed(6)}, ${longitude.toFixed(6)})`;
+      document.getElementById('latIn').value = latitude.toFixed(6);
+      document.getElementById('lngIn').value = longitude.toFixed(6);
+
+      updateUserBlueDot(latitude, longitude, accuracy);
+      map.flyTo([latitude, longitude], 17, { animate: true, duration: 0.8 });
+      userMarker.openPopup();
+      document.getElementById('voiceCmdText').textContent = 'Your Location Found';
+      document.getElementById('voiceSubText').textContent = `${latitude.toFixed(6)}, ${longitude.toFixed(6)} (±${Math.round(accuracy || 0)}m)`;
+
+      if (destCoord) calculateDirectionsRoute();
+    }, err => {
+      alert('Location enable karein (GPS/Location ON): ' + err.message);
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  }
+
+  function startAutoGPS() {
+    if (!navigator.geolocation || watchId !== null) return;
+    watchId = navigator.geolocation.watchPosition(pos => {
+      const { latitude, longitude, speed, heading, accuracy } = pos.coords;
+      currentPos = { lat: latitude, lng: longitude, speed: speed || 0, heading: heading, acc: accuracy || 25 };
+      if (!originCoord || originCoord.label === 'Your location') {
+        originCoord = { lat: latitude, lng: longitude, label: 'Your location' };
+        document.getElementById('originIn').value = `Your location (${latitude.toFixed(6)}, ${longitude.toFixed(6)})`;
+      }
+      updateUserBlueDot(latitude, longitude, accuracy);
+      if (!hasCenteredInitialGPS) {
+        hasCenteredInitialGPS = true;
+        map.setView([latitude, longitude], 15);
+      }
+      userTrack.push([latitude, longitude]);
+      userTrackLine.setLatLngs(userTrack);
+      if (destCoord) calculateDirectionsRoute();
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+  }
+
+  function toggleTrafficLayer() {
+    const chip = document.getElementById('btnTrafficChip');
+    if (!trafficOn) {
+      if (!navigator.onLine) return alert('Live traffic ke liye internet zaroori hai.');
+      trafficLayer.addTo(map); trafficOn = true; chip.classList.add('active');
+    } else {
+      map.removeLayer(trafficLayer); trafficOn = false; chip.classList.remove('active');
+    }
+  }
+
+  function bearingDeg(lat1, lon1, lat2, lon2) {
+    const r = x => x * Math.PI / 180;
+    const y = Math.sin(r(lon2 - lon1)) * Math.cos(r(lat2));
+    const x = Math.cos(r(lat1)) * Math.sin(r(lat2)) - Math.sin(r(lat1)) * Math.cos(r(lat2)) * Math.cos(r(lon2 - lon1));
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  function loadOfflineRoadKML(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const xml = new DOMParser().parseFromString(ev.target.result, 'text/xml');
+      const coordsOut = [];
+      for (const n of xml.getElementsByTagName('coordinates')) {
+        n.textContent.trim().split(/\s+/).forEach(pair => {
+          const parts = pair.split(',').map(Number);
+          if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) coordsOut.push([parts[1], parts[0]]);
+        });
+      }
+      if (coordsOut.length < 2) return alert('KML mein road path coordinates nahi mile.');
+      refRoadCoords = coordsOut;
+      localStorage.setItem(KEY_REF_ROAD, JSON.stringify(refRoadCoords));
+      refRoadLayer.setLatLngs(refRoadCoords);
+      map.fitBounds(L.latLngBounds(refRoadCoords), { padding: [20, 20] });
+      refreshTileCount();
+    };
+    r.readAsText(f);
+  }
+
+  function nearestRefIndex(lat, lng) {
+    if (refRoadCoords.length < 2) return { idx: -1, dist: Infinity };
+    let bestIdx = 0, bestD = Infinity;
+    for (let i = 0; i < refRoadCoords.length; i++) {
+      const d = distM(lat, lng, refRoadCoords[i][0], refRoadCoords[i][1]);
+      if (d < bestD) { bestD = d; bestIdx = i; }
+    }
+    return { idx: bestIdx, dist: bestD };
+  }
+
+  async function computeRoadSegment(latA, lngA, latB, lngB) {
+    if (navigator.onLine) {
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${lngA},${latA};${lngB},${latB}?overview=full&geometries=geojson`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.routes && data.routes.length) {
+            const r = data.routes[0];
+            const path = r.geometry.coordinates.map(c => [c[1], c[0]]);
+            if (path.length >= 2) return { path, meters: r.distance, source: 'Road Network' };
+          }
+        }
+      } catch (_) {}
+    }
+    if (refRoadCoords.length >= 2) {
+      const aSnap = nearestRefIndex(latA, lngA), bSnap = nearestRefIndex(latB, lngB);
+      if (aSnap.dist <= 1500 && bSnap.dist <= 1500 && aSnap.idx !== bSnap.idx) {
+        const step = aSnap.idx < bSnap.idx ? 1 : -1;
+        const sub = [[latA, lngA]];
+        for (let k = aSnap.idx; k !== bSnap.idx + step; k += step) sub.push(refRoadCoords[k]);
+        sub.push([latB, lngB]);
+        let total = 0;
+        for (let i = 1; i < sub.length; i++) total += distM(sub[i - 1][0], sub[i - 1][1], sub[i][0], sub[i][1]);
+        return { path: sub, meters: total, source: 'Offline Road KML' };
+      }
+    }
+    return { path: [[latA, lngA], [latB, lngB]], meters: distM(latA, lngA, latB, lngB), source: 'Point-to-Point' };
+  }
+
+  function latLngToTileXY(lat, lng, z) {
+    const n = Math.pow(2, z);
+    const x = Math.floor((lng + 180) / 360 * n);
+    const lr = lat * Math.PI / 180;
+    const y = Math.floor((1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n);
+    return { x, y };
+  }
+
+  function stopDownload() { cancelDl = true; }
+
+  async function runTileQueue(queue) {
+    if (!navigator.onLine) return alert('Net on karein taake offline map download ho sake.');
+    if (!queue.length) return;
+    if (queue.length > 4000 && !confirm(`${queue.length} tiles download honge. Jari rakhein?`)) return;
+
+    cancelDl = false;
+    const bar = document.getElementById('dlBar');
+    const log = document.getElementById('dlStatus');
+    let done = 0, newlySaved = 0;
+
+    for (let i = 0; i < queue.length; i += 6) {
+      if (cancelDl) break;
+      const batch = queue.slice(i, i + 6);
+      await Promise.all(batch.map(async t => {
+        for (const layerTag of ['sat', 'lbl']) {
+          const key = `${layerTag}_${t.z}_${t.x}_${t.y}`;
+          const existing = await getTile(key);
+          if (!existing) {
+            const url = layerTag === 'sat'
+              ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${t.z}/${t.y}/${t.x}`
+              : `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${t.z}/${t.y}/${t.x}`;
+            try {
+              const res = await fetch(url);
+              if (res.ok) { putTile(key, await res.blob()); newlySaved++; }
+            } catch (_) {}
+          }
+        }
+        done++;
+      }));
+      const pct = Math.round((done / queue.length) * 100);
+      if (bar) bar.style.width = pct + '%';
+      log.textContent = `Downloading map: ${done}/${queue.length} (${pct}%) • New saved: ${newlySaved}`;
+    }
+    refreshTileCount();
+    if (!cancelDl) alert(`Mukammal! ${newlySaved} naye tiles offline ke liye save ho gaye.`);
+  }
+
+  function downloadDirectOfflineMap() {
+    const b = map.getBounds();
+    const zStart = Math.max(8, map.getZoom());
+    const zEnd = Math.min(17, zStart + 2);
+    const queue = [];
+    for (let z = zStart; z <= zEnd; z++) {
+      const t1 = latLngToTileXY(b.getNorth(), b.getWest(), z), t2 = latLngToTileXY(b.getSouth(), b.getEast(), z);
+      for (let x = Math.min(t1.x, t2.x); x <= Math.max(t1.x, t2.x); x++) {
+        for (let y = Math.min(t1.y, t2.y); y <= Math.max(t1.y, t2.y); y++) queue.push({ z, x, y });
+      }
+    }
+    runTileQueue(queue);
+  }
+
+  function downloadCorridor() {
+    const sLat = parseFloat(document.getElementById('sLat').value), sLng = parseFloat(document.getElementById('sLng').value);
+    const eLat = parseFloat(document.getElementById('eLat').value), eLng = parseFloat(document.getElementById('eLng').value);
+    const pad = parseFloat(document.getElementById('cPad').value) || 0.03;
+    const [zMin, zMax] = document.getElementById('zRange').value.split('-').map(Number);
+    const minLat = Math.min(sLat, eLat) - pad, maxLat = Math.max(sLat, eLat) + pad;
+    const minLng = Math.min(sLng, eLng) - pad, maxLng = Math.max(sLng, eLng) + pad;
+    const queue = [];
+    for (let z = zMin; z <= zMax; z++) {
+      const t1 = latLngToTileXY(maxLat, minLng, z), t2 = latLngToTileXY(minLat, maxLng, z);
+      for (let x = Math.min(t1.x, t2.x); x <= Math.max(t1.x, t2.x); x++) {
+        for (let y = Math.min(t1.y, t2.y); y <= Math.max(t1.y, t2.y); y++) queue.push({ z, x, y });
+      }
+    }
+    runTileQueue(queue);
+  }
+
+  function applyPreset() {
+    const k = document.getElementById('presetSel').value;
+    if (!PRESETS[k]) return;
+    const p = PRESETS[k];
+    document.getElementById('sLat').value = p.sLat; document.getElementById('sLng').value = p.sLng;
+    document.getElementById('eLat').value = p.eLat; document.getElementById('eLng').value = p.eLng;
+    document.getElementById('cPad').value = p.pad; document.getElementById('zRange').value = p.zoom;
+    document.getElementById('cfgTitle').value = p.title;
+    saveCfg();
+    map.fitBounds([[p.sLat, p.sLng], [p.eLat, p.eLng]], { padding: [20, 20] });
+  }
+
+  function onPhoto(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement('canvas');
+        const sc = Math.min(1, 600 / im.width);
+        c.width = im.width * sc; c.height = im.height * sc;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        photoData = c.toDataURL('image/jpeg', 0.65);
+      };
+      im.src = ev.target.result;
+    };
+    r.readAsDataURL(f);
+  }
+
+  function distM(a, b, c, d) {
+    const R = 6371000, r = x => x * Math.PI / 180;
+    const x = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+  function fmtCh(m) {
+    return `${Math.floor(m / 1000)}+${String(Math.round(m % 1000)).padStart(3, '0')}`;
+  }
+
+  function clearCurrentPointSelection() {
+    document.getElementById('latIn').value = '';
+    document.getElementById('lngIn').value = '';
+    document.getElementById('noteIn').value = '';
+    document.getElementById('photoIn').value = '';
+    photoData = '';
+    if (tapPreviewMarker) { map.removeLayer(tapPreviewMarker); tapPreviewMarker = null; }
+    document.getElementById('roadSnapStatus').textContent = 'Point selection cleared.';
+  }
+
+  function endRoadSurvey() {
+    if (!pts.length) return alert('Road end karne se pehle kam az kam 1 point save karein.');
+    if (!roadEnded) {
+      const last = pts[pts.length - 1];
+      last.isEnd = true;
+      if (!last.note) last.note = 'END POINT';
+      roadEnded = true;
+      localStorage.setItem(KEY_ENDED, '1');
+      localStorage.setItem(KEY_PTS, JSON.stringify(pts));
+      syncEndButtonUI(); renderPoints();
+      document.getElementById('roadSnapStatus').textContent = `Road Survey ENDED at ${last.id} (Ch ${fmtCh(last.ch)}).`;
+      speakTurn('Road survey ended');
+    } else {
+      roadEnded = false;
+      localStorage.setItem(KEY_ENDED, '0');
+      pts.forEach(p => p.isEnd = false);
+      localStorage.setItem(KEY_PTS, JSON.stringify(pts));
+      syncEndButtonUI(); renderPoints();
+      document.getElementById('roadSnapStatus').textContent = 'Road survey re-opened.';
+    }
+  }
+
+  function syncEndButtonUI() {
+    const btn = document.getElementById('btnEndRoad');
+    if (roadEnded) {
+      btn.textContent = 'Road Ended (Re-Open)';
+      btn.classList.remove('btn-amber'); btn.classList.add('btn-red');
+    } else {
+      btn.textContent = 'End Road';
+      btn.classList.remove('btn-red'); btn.classList.add('btn-amber');
+    }
+  }
+
+  async function savePoint() {
+    if (roadEnded) return alert('Road pehle END ho chuki hai. Naya point add karne ke liye "Road Ended (Re-Open)" dabayein.');
+    const lat = parseFloat(document.getElementById('latIn').value);
+    const lng = parseFloat(document.getElementById('lngIn').value);
+    if (isNaN(lat) || isNaN(lng)) return alert('Map par tap karein ya ◎ GPS button dabayein.');
+
+    const type = document.getElementById('typeIn').value;
+    const note = document.getElementById('noteIn').value.trim();
+    const btn = document.getElementById('btnSavePt');
+    btn.disabled = true; btn.textContent = 'Saving...';
+
+    const roadPts = pts.filter(p => p.type !== 'Area / Village Label');
+    let segPath = [[lat, lng]], segMeters = 0, prevCh = 0, sourceLabel = 'Start Point';
+
+    if (roadPts.length > 0 && type !== 'Area / Village Label') {
+      const prev = roadPts[roadPts.length - 1];
+      prevCh = prev.ch || 0;
+      const seg = await computeRoadSegment(prev.lat, prev.lng, lat, lng);
+      segPath = seg.path; segMeters = seg.meters; sourceLabel = seg.source;
+    }
+
+    pts.push({
+      id: 'P-' + String(pts.length + 1).padStart(2, '0'),
+      lat, lng, type, note, photo: photoData,
+      segMeters, ch: prevCh + segMeters, pathFromPrev: segPath, routeSource: sourceLabel, isEnd: false
+    });
+    localStorage.setItem(KEY_PTS, JSON.stringify(pts));
+    clearCurrentPointSelection();
+    btn.disabled = false; btn.textContent = '+ Save Point (Follow Road)';
+    renderPoints();
+  }
+
+  function getFullRoadPolyline() {
+    const full = [];
+    pts.filter(p => p.type !== 'Area / Village Label').forEach((p, idx) => {
+      if (idx === 0) full.push([p.lat, p.lng]);
+      else if (p.pathFromPrev && p.pathFromPrev.length > 1) p.pathFromPrev.slice(1).forEach(c => full.push(c));
+      else full.push([p.lat, p.lng]);
+    });
+    return full;
+  }
+
+  function renderPoints() {
+    lineLayer.setLatLngs(getFullRoadPolyline());
+    ptsLayer.clearLayers();
+    const roadPts = pts.filter(p => p.type !== 'Area / Village Label');
+    const totalKm = roadPts.length ? (roadPts[roadPts.length - 1].ch / 1000).toFixed(2) : '0.00';
+    document.getElementById('ptsSummary').textContent = `${pts.length} pts • ${totalKm} km${roadEnded ? ' (END)' : ''}`;
+
+    pts.forEach(p => {
+      if (p.type === 'Area / Village Label' && p.note) {
+        L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: `<div class="custom-area-pill">${escapeHtml(p.note)}</div>` }) }).addTo(ptsLayer);
+      } else {
+        const col = p.isEnd ? '#f9ab00' : (p.type === 'Bridge' || p.type === 'Traffic / Blockage' ? '#d93025' : '#188038');
+        L.circleMarker([p.lat, p.lng], { radius: p.isEnd ? 9 : 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 })
+          .bindPopup(`<b>${p.id} ${p.isEnd ? '(END)' : ''} • Ch ${fmtCh(p.ch)}</b><br>${escapeHtml(p.type)}<br>${escapeHtml(p.note)}`).addTo(ptsLayer);
+      }
+    });
+
+    document.getElementById('ptsList').innerHTML = pts.length ? pts.map((p, i) => `
+      <div class="pt-card">
+        <div>
+          <b>${p.id} ${p.isEnd ? '[END]' : ''} • Ch ${fmtCh(p.ch)} • ${escapeHtml(p.type)}</b><br>
+          <small style="color:var(--muted);">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} — ${escapeHtml(p.note || '')}</small>
+        </div>
+        ${p.photo ? `<img src="${p.photo}" />` : ''}
+        <button class="btn btn-soft" style="width:auto;margin:0;padding:4px 9px;" onclick="delPt(${i})">✕</button>
+      </div>
+    `).join('') : '<small style="color:var(--muted);">No points recorded yet.</small>';
+  }
+
+  function delPt(i) {
+    pts.splice(i, 1);
+    pts.forEach((p, idx) => p.id = 'P-' + String(idx + 1).padStart(2, '0'));
+    localStorage.setItem(KEY_PTS, JSON.stringify(pts));
+    renderPoints();
+  }
+
+  function clearAllPts() {
+    if (!confirm('Clear all survey points?')) return;
+    pts = []; roadEnded = false;
+    localStorage.setItem(KEY_PTS, JSON.stringify(pts)); localStorage.setItem(KEY_ENDED, '0');
+    syncEndButtonUI(); renderPoints();
+  }
+
+  // Mobile-friendly file saver (Capacitor Filesystem + Share with browser fallback)
+  async function saveFileMobileOrWeb(content, filename, mime) {
+    const statusEl = document.getElementById('exportStatus');
+    const cap = window.Capacitor;
+    const fs = cap && cap.Plugins && cap.Plugins.Filesystem;
+    const sh = cap && cap.Plugins && cap.Plugins.Share;
+
+    if (fs) {
+      try {
+        const base64Data = btoa(unescape(encodeURIComponent(content)));
+        const writeRes = await fs.writeFile({
+          path: filename,
+          data: base64Data,
+          directory: 'CACHE'
+        });
+        const fileUri = writeRes && writeRes.uri ? writeRes.uri : '';
+        if (sh && fileUri) {
+          await sh.share({
+            title: filename,
+            url: fileUri
+          });
+        }
+        if (statusEl) statusEl.textContent = `Saved & ready to share/open: ${filename}`;
+        return;
+      } catch (_) {}
+    }
+
+    try {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      if (statusEl) statusEl.textContent = `Exported: ${filename}`;
+    } catch (err) {
+      alert('Export error: ' + err.message);
+    }
+  }
+
+  function exportKML() {
+    if (!pts.length) return alert('Add at least 1 point first.');
+    const line = getFullRoadPolyline().map(c => `${c[1]},${c[0]},0`).join(' ');
+    const marks = pts.map(p => `<Placemark><name>${p.id} ${p.isEnd ? '(END) ' : ''}(${fmtCh(p.ch)}) - ${p.note || p.type}</name><description><![CDATA[${p.type} — ${p.note}${p.photo ? `<br/><img src="${p.photo}" width="300"/>` : ''}]]></description><Point><coordinates>${p.lng},${p.lat},0</coordinates></Point></Placemark>`).join('\n');
+    const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${escapeXml(cfg.title)}</name><Placemark><name>Road Alignment</name><LineString><tessellate>1</tessellate><coordinates>${line}</coordinates></LineString></Placemark>${marks}</Document></kml>`;
+    saveFileMobileOrWeb(kml, 'Offline_Road_Data.kml', 'application/vnd.google-earth.kml+xml');
+  }
+
+  function toUTM(lat, lon, zone) {
+    const a = 6378137.0, f = 1 / 298.257223563, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+    const lr = lat * Math.PI / 180, lo = lon * Math.PI / 180, l0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+    const N = a / Math.sqrt(1 - e2 * Math.sin(lr) ** 2), T = Math.tan(lr) ** 2, C = ep2 * Math.cos(lr) ** 2, A = Math.cos(lr) * (lo - l0);
+    const M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64) * lr - (3 * e2 / 8 + 3 * e2 ** 2 / 32) * Math.sin(2 * lr) + (15 * e2 ** 2 / 256) * Math.sin(4 * lr));
+    return {
+      e: k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T ** 2 + 72 * C - 58 * ep2) * A ** 5 / 120) + 500000.0,
+      n: k0 * (M + N * Math.tan(lr) * (A ** 2 / 2 + (5 - T + 9 * C + 4 * C ** 2) * A ** 4 / 24))
+    };
+  }
+
+  function exportDXF() {
+    if (!pts.length) return alert('Add at least 1 point first.');
+    const z = parseInt(cfg.zone || '41', 10);
+    const fullPoly = getFullRoadPolyline().map(c => toUTM(c[0], c[1], z));
+    const u = pts.map(p => ({ ...p, ...toUTM(p.lat, p.lng, z) }));
+    let d = `0\nSECTION\n2\nENTITIES\n0\nPOLYLINE\n8\nROAD_CL\n66\n1\n`;
+    fullPoly.forEach(c => d += `0\nVERTEX\n8\nROAD_CL\n10\n${c.e.toFixed(3)}\n20\n${c.n.toFixed(3)}\n30\n0.0\n`);
+    d += `0\nSEQEND\n`;
+    u.forEach(p => d += `0\nCIRCLE\n8\n${p.type.toUpperCase().replace(/\W+/g,'_')}\n10\n${p.e.toFixed(3)}\n20\n${p.n.toFixed(3)}\n40\n5.0\n0\nTEXT\n8\nAREA_LABELS\n10\n${(p.e+6).toFixed(3)}\n20\n${(p.n+6).toFixed(3)}\n40\n3.5\n1\n${p.id} ${fmtCh(p.ch)} ${p.note || p.type}\n`);
+    saveFileMobileOrWeb(d + `0\nENDSEC\n0\nEOF\n`, `Offline_Road_Data_UTM${z}N.dxf`, 'application/dxf');
+  }
+
+  // Excel (.xls HTML spreadsheet format) export
+  function exportExcel() {
+    if (!pts.length) return alert('Add at least 1 point first.');
+    const z = parseInt(cfg.zone || '41', 10);
+    const rowsHtml = pts.map(p => {
+      const utm = toUTM(p.lat, p.lng, z);
+      return `<tr>
+        <td>${escapeHtml(p.id)}</td>
+        <td>${fmtCh(p.ch)}</td>
+        <td>${((p.ch || 0) / 1000).toFixed(3)}</td>
+        <td>${p.lat.toFixed(6)}</td>
+        <td>${p.lng.toFixed(6)}</td>
+        <td>${utm.e.toFixed(2)}</td>
+        <td>${utm.n.toFixed(2)}</td>
+        <td>${escapeHtml(p.type)}</td>
+        <td>${escapeHtml(p.note || '')}</td>
+        <td>${p.isEnd ? 'END' : ''}</td>
+      </tr>`;
+    }).join('');
+
+    const xls = `<html><head><meta charset="UTF-8"></head><body>
+      <table border="1">
+        <tr>
+          <th>Point ID</th><th>Chainage</th><th>Distance (km)</th><th>Latitude</th><th>Longitude</th>
+          <th>UTM Easting (m)</th><th>UTM Northing (m)</th><th>Type</th><th>Remarks / Village</th><th>Status</th>
+        </tr>
+        ${rowsHtml}
+      </table>
+    </body></html>`;
+    saveFileMobileOrWeb(xls, 'Offline_Road_Data.xls', 'application/vnd.ms-excel');
+  }
+
+  function exportJSON() {
+    saveFileMobileOrWeb(JSON.stringify({ cfg, pts, refRoadCoords, roadEnded }, null, 2), 'Offline_Road_Data_Backup.json', 'application/json');
+  }
+
+  function importJSON(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const d = JSON.parse(ev.target.result);
+      if (d.pts) pts = d.pts;
+      if (d.cfg) cfg = { ...cfg, ...d.cfg };
+      if (d.refRoadCoords) { refRoadCoords = d.refRoadCoords; localStorage.setItem(KEY_REF_ROAD, JSON.stringify(refRoadCoords)); refRoadLayer.setLatLngs(refRoadCoords); }
+      roadEnded = Boolean(d.roadEnded);
+      localStorage.setItem(KEY_PTS, JSON.stringify(pts)); localStorage.setItem(KEY_CFG, JSON.stringify(cfg)); localStorage.setItem(KEY_ENDED, roadEnded ? '1' : '0');
+      syncEndButtonUI(); renderPoints(); alert('Backup restored.');
+    };
+    r.readAsText(f);
+  }
+
+  function escapeXml(s) { return String(s).replace(/[<>&'"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c])); }
+  function escapeHtml(s) { return String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])); }
+  function escapeAttr(s) { return String(s).replace(/'/g, "\\'"); }
+
+  function saveCfg() {
+    cfg.title = document.getElementById('cfgTitle').value;
+    cfg.zone = document.getElementById('cfgZone').value;
+    localStorage.setItem(KEY_CFG, JSON.stringify(cfg));
+    document.title = cfg.title || 'Offline Road Data';
+  }
+  function goTab(id, btn) {
+    document.querySelectorAll('.tab-pane').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.b-tab').forEach(x => x.classList.remove('active'));
+    document.getElementById(id).classList.add('active'); btn.classList.add('active');
+    if (map) setTimeout(() => map.invalidateSize(), 120);
+  }
+  function netBadge() {
+    const b = document.getElementById('netBadge');
+    b.textContent = navigator.onLine ? 'Online' : 'Offline';
+  }
+  window.addEventListener('online', netBadge); window.addEventListener('offline', netBadge);
+  netBadge(); initApp();
+</script>
+</body>
+</html>
